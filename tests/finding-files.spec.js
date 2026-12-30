@@ -1,0 +1,37 @@
+const { test } = require('@playwright/test');
+
+const { filesNamed, givenAPullRequest, viewed } = require('./scenario');
+
+test('marks files whose diffs load only when they come near the viewport', ({ page }) =>
+  givenAPullRequest(page)
+    .withFiles(...filesNamed('src/module-#.rs', 10), ...filesNamed('tests/ui/case-#.stderr', 10))
+    .whoseDiffsLoadNearTheViewport()
+    .whenTheScriptRuns()
+    .thenGitHubHasSavedAsViewed(...filesNamed('tests/ui/case-#.stderr', 10)));
+
+test('marks files in a list that only has the rows near the viewport', ({ page }) =>
+  givenAPullRequest(page)
+    .withFiles(...filesNamed('src/module-#.rs', 10), ...filesNamed('tests/ui/case-#.stderr', 10))
+    .whoseDiffsLoadNearTheViewport()
+    .whoseListOnlyHasTheRowsNearTheViewport()
+    .whenTheScriptRuns()
+    .thenGitHubHasSavedAsViewed(...filesNamed('tests/ui/case-#.stderr', 10)));
+
+test('leaves a file alone that is already viewed', ({ page }) =>
+  givenAPullRequest(page)
+    .withFiles(viewed('tests/ui/a.stderr'), 'tests/ui/b.stderr')
+    .whenTheScriptRuns()
+    .thenGitHubGotNoRequestFor('tests/ui/a.stderr')
+    .thenThePanelSays('1 were already viewed')
+    .thenGitHubHasSavedAsViewed('tests/ui/a.stderr', 'tests/ui/b.stderr'));
+
+test('names the number of viewed files and of all files', ({ page }) =>
+  givenAPullRequest(page)
+    .withFiles('src/lib.rs', 'tests/ui/a.stderr', 'tests/ui/b.stderr')
+    .whenTheScriptRuns()
+    .thenThePanelSays('2 / 3 files viewed'));
+
+test('shows a message on a page without diffs', ({ page }) =>
+  givenAPullRequest(page)
+    .whenTheScriptStarts()
+    .thenAMessageSays('Files changed'));

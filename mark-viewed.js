@@ -66,9 +66,14 @@
   const findFile = (index) => files().find((file) => file.index === index);
   const isTarget = (path) => SUFFIXES.some((suffix) => path.endsWith(suffix));
   const viewedButton = (file) => file.header.querySelector(VIEWED_BUTTON);
-  // [viewed, total] from the "12 / 339 viewed" counter in the toolbar
-  const viewedCounter = () =>
-    (document.querySelector('[class*="ViewedFileProgress"]')?.textContent.match(/(\d+)\s*\/\s*(\d+)/) ?? []).slice(1).map(Number);
+  // [viewed, total] from the "12 of 339 files viewed" that the toolbar holds for screen readers
+  const viewedCounter = () => {
+    const counter = [...document.querySelectorAll('.sr-only')]
+      .map((element) => element.textContent)
+      .find((text) => /^\d+ of \d+ files? viewed$/.test(text));
+
+    return (counter?.match(/\d+/g) ?? []).map(Number);
+  };
   const totalFiles = viewedCounter()[1];
 
   const panel = document.createElement('div');
