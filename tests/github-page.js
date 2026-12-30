@@ -23,7 +23,11 @@ const startPage = ({ files, diffLoading, list, answers }) => {
 
   window.gitHub = gitHub;
 
-  const withPath = (paths, path, isIncluded) => [...paths.filter((other) => other !== path), ...(isIncluded ? [path] : [])];
+  const withPath = (paths, path, isIncluded) => {
+    const others = paths.filter((other) => other !== path);
+
+    return isIncluded ? [...others, path] : others;
+  };
 
   // The server. Its answers to a path are used in order, and the last one repeats.
   window.fetch = async (url, { method, body }) => {
@@ -81,7 +85,8 @@ const startPage = ({ files, diffLoading, list, answers }) => {
     if (!oldPath) return `<code>${marked(path)}</code>`;
 
     return `<code>
-      <span aria-hidden="true">${marked(shortened(oldPath))} <svg width="16" height="16"></svg> ${marked(shortened(path))}</span
+      <span aria-hidden="true">
+        ${marked(shortened(oldPath))} <svg width="16" height="16"></svg> ${marked(shortened(path))}</span
       ><span class="sr-only">${oldPath} renamed to ${path} </span>
     </code>`;
   };
@@ -196,8 +201,8 @@ const startPage = ({ files, diffLoading, list, answers }) => {
 // - files: `{ path, oldPath?, viewed?, ignoredClicks? }`
 // - diffLoading: 'at once' or 'near the viewport'
 // - list: 'complete' or 'virtual', which only keeps the rows near the viewport in the page
-// - answers: for a path, what the server answers to its requests in order: 'accepted', an HTTP status, 'failed connection',
-//   or 'no response'
+// - answers: for a path, what the server answers to its requests in order: 'accepted', an HTTP status,
+//   'failed connection', or 'no response'
 const pullRequestPage = ({ files, diffLoading, list, answers }) => {
   const options = JSON.stringify({ files, diffLoading, list, answers }).replaceAll('<', '\\u003c');
 

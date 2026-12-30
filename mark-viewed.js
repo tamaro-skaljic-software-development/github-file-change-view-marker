@@ -2,13 +2,22 @@
  * Marks files as viewed on a GitHub pull request's "Files changed" page
  * (https://github.com/<owner>/<repo>/pull/<number>/changes).
  *
- * GitHub only renders/loads the diffs near the viewport, so this scrolls through the file list,
- * waits for the diffs to load and clicks "Viewed" on every file whose path ends with one of
- * SUFFIXES. Files that are already viewed are left alone, so running it again is safe.
- * Press Esc to stop.
+ * A popup asks which files to mark. GitHub only renders/loads the diffs near the viewport, so this
+ * then scrolls through the file list, waits for the diffs to load and clicks "Viewed" on every file
+ * whose path matches one of the popup's entries. Files that are already viewed are left alone, so
+ * running it again is safe. Press Esc to stop.
  */
 (async () => {
-  const SUFFIXES = ['.stderr', '.snap'];
+  // How the text of an entry is compared with a file's path, by the mode that the popup offers
+  const MODES = {
+    Contains: (path, text) => path.includes(text),
+    StartsWith: (path, text) => path.startsWith(text),
+    EndsWith: (path, text) => path.endsWith(text),
+  };
+  const FIRST_RUN_ENTRIES = [
+    { mode: 'EndsWith', text: '.stderr' },
+    { mode: 'EndsWith', text: '.snap' },
+  ];
   const DRY_RUN = false; // true: click nothing, only report what would be marked
   const CLICK_DELAY_MS = 100; // pause after each click, to go easy on GitHub
   const LOAD_TIMEOUT_MS = 20000; // max wait for a diff to load
@@ -16,8 +25,93 @@
   const HEADER = '[data-diff-header-wrapper]';
   const VIEWED_BUTTON = 'button[class*="MarkAsViewedButton"], button[aria-pressed][aria-label$="Viewed"]';
 
+  // GitHub's colors for the current theme, with the browser's own as a fallback
+  const POPUP_STYLE = `
+    #mark-viewed-popup {
+      box-sizing: border-box;
+      width: min(480px, calc(100vw - 32px));
+      margin: auto;
+      padding: 16px;
+      border: 1px solid var(--borderColor-default, ButtonBorder);
+      border-radius: 12px;
+      background: var(--overlay-bgColor, Canvas);
+      color: var(--fgColor-default, CanvasText);
+      font: 14px/20px var(--fontStack-system, system-ui, sans-serif);
+
+      &::backdrop {
+        background: var(--overlay-backdrop-bgColor, rgb(0 0 0 / 40%));
+      }
+
+      & :is(header, footer, .entry) {
+        display: flex;
+        align-items: center;
+        gap: 8px;
+      }
+
+      & :is(header, footer) {
+        justify-content: space-between;
+      }
+
+      & h2 {
+        margin: 0;
+        font-size: 16px;
+        font-weight: 600;
+      }
+
+      & .entries {
+        display: grid;
+        gap: 8px;
+        margin: 16px 0;
+      }
+
+      & :is(button, input, select) {
+        box-sizing: border-box;
+        min-width: 32px;
+        height: 32px;
+        margin: 0;
+        padding: 0 8px;
+        border: 1px solid var(--control-borderColor-rest, ButtonBorder);
+        border-radius: 6px;
+        background: var(--control-bgColor-rest, Field);
+        color: inherit;
+        font: inherit;
+      }
+
+      & input {
+        flex: 1;
+        min-width: 0;
+      }
+
+      & button {
+        cursor: pointer;
+      }
+
+      & button:hover {
+        background: var(--control-bgColor-hover, ButtonFace);
+      }
+
+      & .run {
+        padding: 0 16px;
+        border-color: var(--button-primary-borderColor-rest, transparent);
+        background: var(--button-primary-bgColor-rest, #1f883d);
+        color: var(--button-primary-fgColor-rest, white);
+        font-weight: 600;
+      }
+
+      & .run:hover {
+        background: var(--button-primary-bgColor-hover, #1c8139);
+      }
+
+      & .run:disabled {
+        background: var(--button-primary-bgColor-disabled, GrayText);
+        color: var(--button-primary-fgColor-disabled, white);
+        cursor: not-allowed;
+      }
+    }
+  `;
+
   if (window.__markViewed && window.__markViewed.running) {
-    alert('Already running. Press Esc to stop it.');
+    alert('Already open or running. Press Esc to close or stop it.');
     return;
   }
   if (!document.querySelector(HEADER)) {
@@ -35,6 +129,101 @@
     requests: { pending: 0, failed: 0 },
   });
 
+  const element = (tag, properties, ...children) => {
+    const created = Object.assign(document.createElement(tag), properties);
+
+    created.append(...children);
+
+    return created;
+  };
+
+  // Opens the popup. Resolves to the entries to run with, or to null when the popup is closed without running.
+  const askForEntries = () =>
+    new Promise((resolve) => {
+      const rows = element('div', { className: 'entries' });
+
+      const runButton = element('button', { className: 'run', textContent: 'Run', value: 'run', autofocus: true });
+
+      const addRow = ({ mode, text }) => {
+        const modeSelect = element(
+          'select',
+          { ariaLabel: 'Mode' },
+          ...Object.keys(MODES).map((name) => element('option', { textContent: name, selected: name === mode })),
+        );
+
+        // An empty text would match every file.
+        const textInput = element('input', { ariaLabel: 'Text', value: text, required: true, autocomplete: 'off' });
+
+        const removeButton = element('button', {
+          type: 'button',
+          ariaLabel: 'Remove entry',
+          textContent: '−',
+          onclick: () => {
+            row.remove();
+
+            runButton.disabled = rows.children.length === 0;
+          },
+        });
+
+        const row = element('div', { className: 'entry' }, modeSelect, textInput, removeButton);
+
+        rows.append(row);
+
+        runButton.disabled = false;
+
+        return textInput;
+      };
+
+      const closeButton = element('button', {
+        type: 'button',
+        ariaLabel: 'Close',
+        textContent: '×',
+        onclick: () => popup.close(),
+      });
+
+      const addButton = element('button', {
+        type: 'button',
+        ariaLabel: 'Add entry',
+        textContent: '+',
+        onclick: () => addRow({ mode: 'Contains', text: '' }).focus(),
+      });
+
+      const popup = element(
+        'dialog',
+        { id: 'mark-viewed-popup', ariaLabel: 'Mark files as viewed' },
+        element('style', { textContent: POPUP_STYLE }),
+        element(
+          'form',
+          { method: 'dialog' },
+          element('header', {}, element('h2', { textContent: 'Mark files as viewed' }), closeButton),
+          rows,
+          element('footer', {}, addButton, runButton),
+        ),
+      );
+
+      const entryIn = ({ children: [modeSelect, textInput] }) => ({ mode: modeSelect.value, text: textInput.value });
+
+      popup.addEventListener('close', () => {
+        popup.remove();
+
+        resolve(popup.returnValue === runButton.value ? [...rows.children].map(entryIn) : null);
+      });
+
+      FIRST_RUN_ENTRIES.forEach(addRow);
+
+      document.body.append(popup);
+
+      popup.showModal();
+    });
+
+  const entries = await askForEntries();
+
+  if (!entries) {
+    state.running = false;
+
+    return;
+  }
+
   const sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
   const nextFrame = () => new Promise((resolve) => requestAnimationFrame(() => requestAnimationFrame(resolve)));
   const waitFor = async (condition, timeoutMs) => {
@@ -48,6 +237,11 @@
   const scrollByPx = (dy) => window.scrollBy({ top: dy, behavior: 'instant' });
   const inView = (rect) => rect.bottom > 0 && rect.top < innerHeight;
 
+  // The path in a header, without the invisible direction marks around it. The heading of a renamed file ends with
+  // "<old path> renamed to <new path>".
+  const pathIn = (header) =>
+    (header.querySelector('h3')?.textContent ?? '').replace(/\p{Cf}/gu, '').split(' renamed to ').at(-1).trim();
+
   // The rendered files, in list order. Each file has one header; the header's parent also holds the
   // diff or its "Loading" placeholder. Large PRs use a virtualized list that only renders the files
   // near the viewport; its rows carry the file's position in the list as data-index.
@@ -57,14 +251,14 @@
         const row = header.closest('[data-index]');
         return {
           index: row && row.querySelectorAll(HEADER).length === 1 ? Number(row.dataset.index) : i,
-          path: (header.querySelector('h3')?.textContent ?? '').replace(/\p{Cf}/gu, '').trim(), // drop the invisible direction marks around the path
+          path: pathIn(header),
           header,
           rect: header.parentElement.getBoundingClientRect(),
         };
       })
       .sort((a, b) => a.index - b.index);
   const findFile = (index) => files().find((file) => file.index === index);
-  const isTarget = (path) => SUFFIXES.some((suffix) => path.endsWith(suffix));
+  const isTarget = (path) => entries.some(({ mode, text }) => MODES[mode](path, text));
   const viewedButton = (file) => file.header.querySelector(VIEWED_BUTTON);
   // [viewed, total] from the "12 of 339 files viewed" that the toolbar holds for screen readers
   const viewedCounter = () => {
@@ -83,7 +277,8 @@
   document.body.append(panel);
   const showProgress = () => {
     panel.textContent =
-      `${DRY_RUN ? '[dry run] ' : ''}Marking ${SUFFIXES.join(' / ')} files as viewed (Esc stops)\n` +
+      `${DRY_RUN ? '[dry run] ' : ''}Marking files as viewed (Esc stops): ` +
+      `${entries.map(({ mode, text }) => `${mode} ${text}`).join(', ')}\n` +
       `${state.marked.length} marked, ${state.alreadyViewed.length} already viewed, ` +
       `${state.done.size}${totalFiles ? ` of ${totalFiles}` : ''} files checked`;
   };

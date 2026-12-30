@@ -2,7 +2,7 @@
 //
 //   givenAPullRequest(page)
 //     .withFiles('src/lib.rs', 'tests/ui/a.stderr')
-//     .whenTheScriptRuns()
+//     .whenTheScriptRunsWith(EndsWith('.stderr'))
 //     .thenGitHubHasSavedAsViewed('tests/ui/a.stderr');
 
 const { readFileSync } = require('node:fs');
@@ -18,7 +18,15 @@ const BOOKMARKLET = readFileSync(join(__dirname, '..', 'mark-viewed.bookmarklet.
 
 const LONGEST_RUN_IN_SECONDS = 300;
 
+const Contains = (text) => ({ mode: 'Contains', text });
+
+const StartsWith = (text) => ({ mode: 'StartsWith', text });
+
+const EndsWith = (text) => ({ mode: 'EndsWith', text });
+
 const viewed = (path) => ({ path, viewed: true });
+
+const renamed = (oldPath, path) => ({ path, oldPath });
 
 const filesNamed = (pattern, count) => Array.from({ length: count }, (_, i) => pattern.replace('#', i + 1));
 
@@ -60,9 +68,27 @@ class Scenario {
     return this;
   }
 
+  whenTheScriptStarts() {
+    return this.#step(() => this.#startTheScript());
+  }
+
   whenTheScriptRuns() {
     return this.#step(async () => {
-      await this.#page.addScriptTag({ content: SCRIPT });
+      await this.#startTheScript();
+
+      await this.#runButton().click();
+
+      await this.#finishTheRun();
+    });
+  }
+
+  whenTheScriptRunsWith(...entries) {
+    return this.#step(async () => {
+      await this.#startTheScript();
+
+      await this.#replaceTheEntriesWith(entries);
+
+      await this.#runButton().click();
 
       await this.#finishTheRun();
     });
@@ -72,12 +98,68 @@ class Scenario {
     return this.#step(async () => {
       await this.#page.evaluate((href) => Object.assign(document.createElement('a'), { href }).click(), BOOKMARKLET);
 
+      await this.#runButton().click();
+
       await this.#finishTheRun();
     });
   }
 
-  whenTheScriptStarts() {
-    return this.#step(() => this.#page.addScriptTag({ content: SCRIPT }));
+  whenAnEntryIsAdded() {
+    return this.#step(() => this.#addButton().click());
+  }
+
+  whenTheEntryIsRemoved(entry) {
+    return this.#step(async () => {
+      const entries = await this.#shownEntries();
+
+      const position = entries.findIndex(({ mode, text }) => mode === entry.mode && text === entry.text);
+
+      await this.#removeButtons().nth(position).click();
+    });
+  }
+
+  whenRunIsClicked() {
+    return this.#step(() => this.#runButton().click());
+  }
+
+  whenThePopupIsClosedWith(control) {
+    return this.#step(() => (control === 'Esc' ? this.#page.keyboard.press('Escape') : this.#closeButton().click()));
+  }
+
+  whenTheUserTypes(text) {
+    return this.#step(() => this.#page.keyboard.type(text));
+  }
+
+  whenTheUserPresses(key) {
+    return this.#step(() => this.#page.keyboard.press(key));
+  }
+
+  whenTheRunFinishes() {
+    return this.#step(() => this.#finishTheRun());
+  }
+
+  whenSecondsPass(seconds) {
+    return this.#step(() => this.#page.clock.runFor(seconds * 1000));
+  }
+
+  thenThePopupShows(...entries) {
+    return this.#step(async () => {
+      await expect(this.#popup()).toBeVisible();
+
+      await expect.poll(() => this.#shownEntries()).toEqual(entries);
+    });
+  }
+
+  thenNoPopupIsOpen() {
+    return this.#step(() => expect(this.#popup()).toHaveCount(0));
+  }
+
+  thenRunIsDisabled() {
+    return this.#step(() => expect(this.#runButton()).toBeDisabled());
+  }
+
+  thenRunIsEnabled() {
+    return this.#step(() => expect(this.#runButton()).toBeEnabled());
   }
 
   thenGitHubHasSavedAsViewed(...paths) {
@@ -143,6 +225,30 @@ class Scenario {
     await page.clock.pauseAt(new Date('2026-12-31T12:01:00Z'));
   }
 
+  #startTheScript() {
+    return this.#page.addScriptTag({ content: SCRIPT });
+  }
+
+  async #replaceTheEntriesWith(entries) {
+    while ((await this.#removeButtons().count()) > 0) await this.#removeButtons().first().click();
+
+    for (const { mode, text } of entries) {
+      await this.#addButton().click();
+
+      await this.#modeSelects().last().selectOption(mode);
+
+      await this.#textInputs().last().fill(text);
+    }
+  }
+
+  async #shownEntries() {
+    const valuesOf = (controls) => controls.evaluateAll((elements) => elements.map((element) => element.value));
+
+    const [modes, texts] = await Promise.all([valuesOf(this.#modeSelects()), valuesOf(this.#textInputs())]);
+
+    return modes.map((mode, i) => ({ mode, text: texts[i] }));
+  }
+
   async #finishTheRun() {
     for (let second = 0; second < LONGEST_RUN_IN_SECONDS; second++) {
       await this.#page.clock.runFor(1000);
@@ -153,6 +259,34 @@ class Scenario {
     throw new Error(`The run didn't finish within ${LONGEST_RUN_IN_SECONDS} simulated seconds.`);
   }
 
+  #popup() {
+    return this.#page.getByRole('dialog', { name: 'Mark files as viewed' });
+  }
+
+  #modeSelects() {
+    return this.#popup().getByRole('combobox', { name: 'Mode' });
+  }
+
+  #textInputs() {
+    return this.#popup().getByRole('textbox', { name: 'Text' });
+  }
+
+  #removeButtons() {
+    return this.#popup().getByRole('button', { name: 'Remove entry' });
+  }
+
+  #addButton() {
+    return this.#popup().getByRole('button', { name: 'Add entry' });
+  }
+
+  #closeButton() {
+    return this.#popup().getByRole('button', { name: 'Close' });
+  }
+
+  #runButton() {
+    return this.#popup().getByRole('button', { name: 'Run' });
+  }
+
   #panel() {
     return this.#page.getByText('as viewed');
   }
@@ -160,4 +294,4 @@ class Scenario {
 
 const givenAPullRequest = (page) => new Scenario(page);
 
-module.exports = { givenAPullRequest, viewed, filesNamed };
+module.exports = { Contains, EndsWith, StartsWith, filesNamed, givenAPullRequest, renamed, viewed };
