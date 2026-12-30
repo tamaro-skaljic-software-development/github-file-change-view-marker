@@ -18,6 +18,7 @@
     { mode: 'EndsWith', text: '.stderr' },
     { mode: 'EndsWith', text: '.snap' },
   ];
+  const SAVED_ENTRIES = 'mark-viewed.entries'; // the key in the browser's storage for github.com
   const DRY_RUN = false; // true: click nothing, only report what would be marked
   const CLICK_DELAY_MS = 100; // pause after each click, to go easy on GitHub
   const LOAD_TIMEOUT_MS = 20000; // max wait for a diff to load
@@ -84,6 +85,8 @@
 
       & button {
         cursor: pointer;
+        font-size: 18px;
+        line-height: 1;
       }
 
       & button:hover {
@@ -95,6 +98,7 @@
         border-color: var(--button-primary-borderColor-rest, transparent);
         background: var(--button-primary-bgColor-rest, #1f883d);
         color: var(--button-primary-fgColor-rest, white);
+        font-size: inherit;
         font-weight: 600;
       }
 
@@ -135,6 +139,29 @@
     created.append(...children);
 
     return created;
+  };
+
+  // The entries of the last run. Saved entries that can't be read count as a first run.
+  const lastEntries = () => {
+    const isEntry = (entry) => Object.hasOwn(MODES, entry?.mode) && typeof entry.text === 'string' && entry.text !== '';
+
+    try {
+      const saved = JSON.parse(localStorage.getItem(SAVED_ENTRIES));
+
+      if (Array.isArray(saved) && saved.length > 0 && saved.every(isEntry)) return saved;
+    } catch (error) {
+      console.warn('[mark-viewed] Could not read the entries of the last run:', error);
+    }
+
+    return FIRST_RUN_ENTRIES;
+  };
+
+  const saveEntries = (entries) => {
+    try {
+      localStorage.setItem(SAVED_ENTRIES, JSON.stringify(entries));
+    } catch (error) {
+      console.warn('[mark-viewed] Could not save the entries for the next run:', error);
+    }
   };
 
   // Opens the popup. Resolves to the entries to run with, or to null when the popup is closed without running.
@@ -209,7 +236,7 @@
         resolve(popup.returnValue === runButton.value ? [...rows.children].map(entryIn) : null);
       });
 
-      FIRST_RUN_ENTRIES.forEach(addRow);
+      lastEntries().forEach(addRow);
 
       document.body.append(popup);
 
@@ -223,6 +250,8 @@
 
     return;
   }
+
+  saveEntries(entries);
 
   const sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
   const nextFrame = () => new Promise((resolve) => requestAnimationFrame(() => requestAnimationFrame(resolve)));

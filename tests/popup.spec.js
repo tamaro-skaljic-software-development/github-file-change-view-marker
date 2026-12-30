@@ -1,6 +1,6 @@
 const { test } = require('@playwright/test');
 
-const { Contains, EndsWith, givenAPullRequest } = require('./scenario');
+const { Contains, EndsWith, StartsWith, givenAPullRequest } = require('./scenario');
 
 test('Enter runs the popup right after it opens, with .stderr and .snap', ({ page }) =>
   givenAPullRequest(page)
@@ -83,3 +83,49 @@ test('the script starts again after the popup was closed', ({ page }) =>
     .thenNoPopupIsOpen()
     .whenTheScriptStarts()
     .thenThePopupShows(EndsWith('.stderr'), EndsWith('.snap')));
+
+test('the popup starts with the entries of the last run', ({ page }) =>
+  givenAPullRequest(page)
+    .withFiles('src/lib.rs')
+    .whenTheScriptRunsWith(StartsWith('src/'), Contains('lib'))
+    .whenThePageIsReloaded()
+    .whenTheScriptStarts()
+    .thenThePopupShows(StartsWith('src/'), Contains('lib')));
+
+test('closing the popup keeps the entries of the last run', ({ page }) =>
+  givenAPullRequest(page)
+    .withFiles('src/lib.rs')
+    .whenTheScriptRunsWith(StartsWith('src/'), Contains('lib'))
+    .whenThePageIsReloaded()
+    .whenTheScriptStarts()
+    .whenTheEntryIsRemoved(StartsWith('src/'))
+    .whenThePopupIsClosedWith('x')
+    .thenNoPopupIsOpen()
+    .whenTheScriptStarts()
+    .thenThePopupShows(StartsWith('src/'), Contains('lib')));
+
+for (const { damage, saved } of [
+  { damage: 'cut off', saved: '[{"mode":"Contains"' },
+  { damage: 'not a list', saved: '{"mode":"Contains","text":"lib"}' },
+  { damage: 'an empty list', saved: '[]' },
+  { damage: 'a list of something else', saved: '[null]' },
+  { damage: 'of an unknown mode', saved: '[{"mode":"toString","text":"lib"}]' },
+  { damage: 'without a text', saved: '[{"mode":"Contains","text":""}]' },
+]) {
+  test(`saved entries that are ${damage} count as a first run`, ({ page }) =>
+    givenAPullRequest(page)
+      .withFiles('src/lib.rs')
+      .whenTheScriptRunsWith(Contains('lib'))
+      .whenTheSavedEntriesBecome(saved)
+      .whenThePageIsReloaded()
+      .whenTheScriptStarts()
+      .thenThePopupShows(EndsWith('.stderr'), EndsWith('.snap')));
+}
+
+test('the script runs even when the browser refuses to save the entries', ({ page }) =>
+  givenAPullRequest(page)
+    .withFiles('src/lib.rs')
+    .whoseBrowserRefusesToSave()
+    .whenTheScriptRunsWith(Contains('lib'))
+    .thenGitHubHasSavedAsViewed('src/lib.rs')
+    .thenTheConsoleSays('Could not save'));

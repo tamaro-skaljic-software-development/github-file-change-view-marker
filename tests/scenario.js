@@ -37,6 +37,8 @@ class Scenario {
 
   #messages = [];
 
+  #consoleTexts = [];
+
   #errors = [];
 
   #steps = [() => this.#open()];
@@ -64,6 +66,18 @@ class Scenario {
 
   whoseListOnlyHasTheRowsNearTheViewport() {
     this.#pullRequest.list = 'virtual';
+
+    return this;
+  }
+
+  whoseBrowserRefusesToSave() {
+    this.#steps.unshift(() =>
+      this.#page.addInitScript(() => {
+        Storage.prototype.setItem = () => {
+          throw new DOMException('The quota has been exceeded.', 'QuotaExceededError');
+        };
+      }),
+    );
 
     return this;
   }
@@ -138,6 +152,24 @@ class Scenario {
     return this.#step(() => this.#finishTheRun());
   }
 
+  whenThePageIsReloaded() {
+    return this.#step(() => this.#page.reload());
+  }
+
+  whenTheSavedEntriesBecome(text) {
+    return this.#step(async () => {
+      const changedKeys = await this.#page.evaluate((newText) => {
+        const keys = Object.keys(localStorage);
+
+        for (const key of keys) localStorage.setItem(key, newText);
+
+        return keys;
+      }, text);
+
+      expect(changedKeys, 'keys that the script has saved').toHaveLength(1);
+    });
+  }
+
   whenSecondsPass(seconds) {
     return this.#step(() => this.#page.clock.runFor(seconds * 1000));
   }
@@ -188,6 +220,10 @@ class Scenario {
     return this.#step(() => expect.poll(() => this.#messages.join('\n')).toContain(text));
   }
 
+  thenTheConsoleSays(text) {
+    return this.#step(() => expect.poll(() => this.#consoleTexts.join('\n')).toContain(text));
+  }
+
   #step(run) {
     this.#steps.push(run);
 
@@ -204,6 +240,8 @@ class Scenario {
     const page = this.#page;
 
     page.on('pageerror', (error) => this.#errors.push(String(error)));
+
+    page.on('console', (message) => this.#consoleTexts.push(message.text()));
 
     page.on('dialog', async (dialog) => {
       this.#messages.push(dialog.message());
