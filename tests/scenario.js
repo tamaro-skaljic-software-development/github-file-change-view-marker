@@ -30,6 +30,8 @@ const renamed = (oldPath, path) => ({ path, oldPath });
 
 const filesNamed = (pattern, count) => Array.from({ length: count }, (_, i) => pattern.replace('#', i + 1));
 
+const timesBetween = (requests) => requests.slice(1).map((request, i) => request.at - requests[i].at);
+
 class Scenario {
   #page;
 
@@ -66,6 +68,24 @@ class Scenario {
 
   whoseListOnlyHasTheRowsNearTheViewport() {
     this.#pullRequest.list = 'virtual';
+
+    return this;
+  }
+
+  whoseRandomNumbersAre(number) {
+    this.#steps.unshift(() =>
+      this.#page.addInitScript((fixedNumber) => {
+        Math.random = () => fixedNumber;
+      }, number),
+    );
+
+    return this;
+  }
+
+  // The answers are given in order, and the last one repeats: 'accepted', an HTTP status, 'failed connection', or
+  // 'no response'.
+  whereGitHubAnswers(path, ...answers) {
+    this.#pullRequest.answers[path] = answers;
 
     return this;
   }
@@ -148,6 +168,16 @@ class Scenario {
     return this.#step(() => this.#page.keyboard.press(key));
   }
 
+  whenTheUserClicksViewedOf(path) {
+    return this.#step(() =>
+      this.#page
+        .locator('[data-diff-header-wrapper]')
+        .filter({ hasText: path })
+        .getByRole('button', { name: 'Not Viewed' })
+        .click(),
+    );
+  }
+
   whenTheRunFinishes() {
     return this.#step(() => this.#finishTheRun());
   }
@@ -202,11 +232,40 @@ class Scenario {
     });
   }
 
+  // What the page shows when it opens the view again without a reload.
+  thenGitHubsPageRemembersAsViewed(...paths) {
+    return this.#step(async () => {
+      const rememberedAsViewed = await this.#page.evaluate(() => window.gitHub.rememberedAsViewed);
+
+      expect(rememberedAsViewed.sort()).toEqual(paths.sort());
+    });
+  }
+
   thenGitHubGotNoRequestFor(path) {
     return this.#step(async () => {
-      const requests = await this.#page.evaluate(() => window.gitHub.requests);
+      const requests = await this.#requests();
 
       expect(requests.filter((request) => request.path === path)).toEqual([]);
+    });
+  }
+
+  thenGitHubGotNoRequestToUndoAView() {
+    return this.#step(async () => {
+      const requests = await this.#requests();
+
+      expect(requests.filter((request) => request.method === 'DELETE')).toEqual([]);
+    });
+  }
+
+  thenAllRequestsAreApart(...milliseconds) {
+    return this.#step(async () => expect(timesBetween(await this.#requests())).toEqual(milliseconds));
+  }
+
+  thenTheRequestsForAFileAreApart(path, ...milliseconds) {
+    return this.#step(async () => {
+      const requests = await this.#requests();
+
+      expect(timesBetween(requests.filter((request) => request.path === path))).toEqual(milliseconds);
     });
   }
 
@@ -214,6 +273,10 @@ class Scenario {
     return this.#step(async () => {
       for (const text of texts) await expect(this.#panel()).toContainText(text);
     });
+  }
+
+  thenThePanelDoesNotSay(text) {
+    return this.#step(() => expect(this.#panel()).not.toContainText(text));
   }
 
   thenAMessageSays(text) {
@@ -261,6 +324,10 @@ class Scenario {
 
     // From here on, time only passes when a step lets it pass.
     await page.clock.pauseAt(new Date('2026-12-31T12:01:00Z'));
+  }
+
+  #requests() {
+    return this.#page.evaluate(() => window.gitHub.requests);
   }
 
   #startTheScript() {

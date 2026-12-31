@@ -31,6 +31,14 @@ test('names the number of viewed files and of all files', ({ page }) =>
     .whenTheScriptRuns()
     .thenThePanelSays('2 / 3 files viewed'));
 
+test('a second run replaces the panel of the first', ({ page }) =>
+  givenAPullRequest(page)
+    .withFiles('tests/ui/a.stderr')
+    .whenTheScriptRuns()
+    .thenThePanelSays('Marked 1 file(s)')
+    .whenTheScriptRuns()
+    .thenThePanelSays('Marked 0 file(s)'));
+
 test('shows a message on a page without diffs', ({ page }) =>
   givenAPullRequest(page)
     .whenTheScriptStarts()

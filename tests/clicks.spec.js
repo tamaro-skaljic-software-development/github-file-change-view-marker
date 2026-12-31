@@ -1,0 +1,105 @@
+const { test } = require('@playwright/test');
+
+const { EndsWith, filesNamed, givenAPullRequest } = require('./scenario');
+
+for (const { jitter, randomNumber, msApart } of [
+  { jitter: 'smallest', randomNumber: 0, msApart: 101 },
+  { jitter: 'largest', randomNumber: 0.9999, msApart: 200 },
+]) {
+  test(`clicks are ${msApart} ms apart with the ${jitter} jitter`, ({ page }) =>
+    givenAPullRequest(page)
+      .withFiles(...filesNamed('tests/ui/#.stderr', 3))
+      .whoseRandomNumbersAre(randomNumber)
+      .whenTheScriptRunsWith(EndsWith('.stderr'))
+      .thenAllRequestsAreApart(msApart, msApart));
+}
+
+test('a refused file is sent again after 4, 8, 16, and 32 s, and then the run stops', ({ page }) =>
+  givenAPullRequest(page)
+    .withFiles('tests/ui/a.stderr', 'tests/ui/b.stderr')
+    .whoseRandomNumbersAre(0)
+    .whereGitHubAnswers('tests/ui/a.stderr', 429)
+    .whenTheScriptRunsWith(EndsWith('.stderr'))
+    .thenTheRequestsForAFileAreApart('tests/ui/a.stderr', 4001, 8001, 16001, 32001)
+    .thenGitHubGotNoRequestFor('tests/ui/b.stderr')
+    .thenThePanelSays('Marked 0 file(s)', '429', 'tests/ui/a.stderr', 'Reload the page')
+    .thenThePanelDoesNotSay('files viewed'));
+
+test('the run goes on when GitHub accepts the last try', ({ page }) =>
+  givenAPullRequest(page)
+    .withFiles('tests/ui/a.stderr', 'tests/ui/b.stderr')
+    .whereGitHubAnswers('tests/ui/a.stderr', 429, 429, 503, 429, 'accepted')
+    .whenTheScriptRunsWith(EndsWith('.stderr'))
+    .thenGitHubHasSavedAsViewed('tests/ui/a.stderr', 'tests/ui/b.stderr')
+    .thenGitHubsPageRemembersAsViewed('tests/ui/a.stderr', 'tests/ui/b.stderr')
+    .thenGitHubGotNoRequestToUndoAView()
+    .thenThePanelSays('Marked 2 file(s)'));
+
+test('every refused file starts with the shortest wait', ({ page }) =>
+  givenAPullRequest(page)
+    .withFiles('tests/ui/a.stderr', 'tests/ui/b.stderr')
+    .whoseRandomNumbersAre(0)
+    .whereGitHubAnswers('tests/ui/a.stderr', 429, 429, 'accepted')
+    .whereGitHubAnswers('tests/ui/b.stderr', 429, 'accepted')
+    .whenTheScriptRunsWith(EndsWith('.stderr'))
+    .thenTheRequestsForAFileAreApart('tests/ui/b.stderr', 4001));
+
+for (const { problem, answer, msApart } of [
+  { problem: 'a failed connection', answer: 'failed connection', msApart: 4001 },
+  { problem: '15 s without a response', answer: 'no response', msApart: 15_000 + 4001 },
+]) {
+  test(`a file is sent again after ${problem}`, ({ page }) =>
+    givenAPullRequest(page)
+      .withFiles('tests/ui/a.stderr')
+      .whoseRandomNumbersAre(0)
+      .whereGitHubAnswers('tests/ui/a.stderr', answer, 'accepted')
+      .whenTheScriptRunsWith(EndsWith('.stderr'))
+      .thenTheRequestsForAFileAreApart('tests/ui/a.stderr', msApart)
+      .thenGitHubHasSavedAsViewed('tests/ui/a.stderr'));
+}
+
+test('a click that the page ignores is repeated', ({ page }) =>
+  givenAPullRequest(page)
+    .withFiles({ path: 'tests/ui/a.stderr', ignoredClicks: 4 })
+    .whenTheScriptRunsWith(EndsWith('.stderr'))
+    .thenGitHubHasSavedAsViewed('tests/ui/a.stderr'));
+
+test('the run stops at a button that ignores every click', ({ page }) =>
+  givenAPullRequest(page)
+    .withFiles({ path: 'tests/ui/a.stderr', ignoredClicks: 1000 }, 'tests/ui/b.stderr')
+    .whenTheScriptRunsWith(EndsWith('.stderr'))
+    .thenGitHubGotNoRequestFor('tests/ui/b.stderr')
+    .thenThePanelSays('Marked 0 file(s)', 'tests/ui/a.stderr'));
+
+test('a request that the page sends late is awaited instead of clicking again', ({ page }) =>
+  givenAPullRequest(page)
+    .withFiles({ path: 'tests/ui/a.stderr', requestDelayMs: 8000 })
+    .whenTheScriptRunsWith(EndsWith('.stderr'))
+    .thenGitHubHasSavedAsViewed('tests/ui/a.stderr')
+    .thenGitHubGotNoRequestToUndoAView()
+    .thenThePanelSays('Marked 1 file(s)'));
+
+test('Esc stops the run during a wait', ({ page }) =>
+  givenAPullRequest(page)
+    .withFiles('tests/ui/a.stderr', 'tests/ui/b.stderr')
+    .whereGitHubAnswers('tests/ui/a.stderr', 429, 'accepted')
+    .whenTheScriptStarts()
+    .whenRunIsClicked()
+    .whenSecondsPass(2)
+    .thenThePanelSays('429', 'tests/ui/a.stderr', '4 s')
+    .whenTheUserPresses('Escape')
+    .whenSecondsPass(1)
+    .thenThePanelSays('Stopped', '429', 'tests/ui/a.stderr', 'Reload the page')
+    .whenSecondsPass(60)
+    .thenGitHubHasSavedAsViewed()
+    .thenGitHubGotNoRequestFor('tests/ui/b.stderr'));
+
+test("a click of the user's own during a wait goes straight to GitHub", ({ page }) =>
+  givenAPullRequest(page)
+    .withFiles('tests/ui/a.stderr', 'src/lib.rs')
+    .whereGitHubAnswers('tests/ui/a.stderr', 429)
+    .whenTheScriptStarts()
+    .whenRunIsClicked()
+    .whenSecondsPass(2)
+    .whenTheUserClicksViewedOf('src/lib.rs')
+    .thenGitHubHasSavedAsViewed('src/lib.rs'));

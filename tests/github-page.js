@@ -66,7 +66,9 @@ const startPage = ({ files, diffLoading, list, answers }) => {
 
     showCounter();
 
-    await null;
+    // The page's request library doesn't send at once, and it waits while the browser is offline.
+    if (file.requestDelayMs) await new Promise((resolve) => setTimeout(resolve, file.requestDelayMs));
+    else await null;
 
     const response = await fetch(`${location.pathname.replace(/\/changes$/, '')}/file_review`, {
       method: viewed ? 'POST' : 'DELETE',
@@ -167,6 +169,8 @@ const startPage = ({ files, diffLoading, list, answers }) => {
   for (const [position, file] of files.entries()) {
     file.position = position;
 
+    file.viewed = Boolean(file.viewed);
+
     file.isLoaded = file.viewed || diffLoading === 'at once';
 
     file.row = document.createElement('div');
@@ -198,7 +202,7 @@ const startPage = ({ files, diffLoading, list, answers }) => {
 
 // The HTML of a pull request.
 //
-// - files: `{ path, oldPath?, viewed?, ignoredClicks? }`
+// - files: `{ path, oldPath?, viewed?, ignoredClicks?, requestDelayMs? }`
 // - diffLoading: 'at once' or 'near the viewport'
 // - list: 'complete' or 'virtual', which only keeps the rows near the viewport in the page
 // - answers: for a path, what the server answers to its requests in order: 'accepted', an HTTP status,
