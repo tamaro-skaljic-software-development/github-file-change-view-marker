@@ -94,6 +94,15 @@ test('Esc stops the run during a wait', ({ page }) =>
     .thenGitHubHasSavedAsViewed()
     .thenGitHubGotNoRequestFor('tests/ui/b.stderr'));
 
+test('the panel shows the progress before GitHub has answered the first click', ({ page }) =>
+  givenAPullRequest(page)
+    .withFiles('tests/ui/a.stderr')
+    .whereGitHubAnswers('tests/ui/a.stderr', 'no response')
+    .whenTheScriptStarts()
+    .whenRunIsClicked()
+    .whenSecondsPass(2)
+    .thenThePanelSays('0 marked'));
+
 test("a click of the user's own during a wait goes straight to GitHub", ({ page }) =>
   givenAPullRequest(page)
     .withFiles('tests/ui/a.stderr', 'src/lib.rs')

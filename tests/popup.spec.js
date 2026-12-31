@@ -61,7 +61,6 @@ for (const control of ['x', 'Esc']) {
       .whenTheScriptStarts()
       .thenThePopupShows(EndsWith('.stderr'), EndsWith('.snap'))
       .whenThePopupIsClosedWith(control)
-      .thenNoPopupIsOpen()
       .whenSecondsPass(5)
       .thenGitHubHasSavedAsViewed());
 }
@@ -80,7 +79,6 @@ test('the script starts again after the popup was closed', ({ page }) =>
     .withFiles('src/lib.rs')
     .whenTheScriptStarts()
     .whenThePopupIsClosedWith('x')
-    .thenNoPopupIsOpen()
     .whenTheScriptStarts()
     .thenThePopupShows(EndsWith('.stderr'), EndsWith('.snap')));
 
@@ -100,7 +98,6 @@ test('closing the popup keeps the entries of the last run', ({ page }) =>
     .whenTheScriptStarts()
     .whenTheEntryIsRemoved(StartsWith('src/'))
     .whenThePopupIsClosedWith('x')
-    .thenNoPopupIsOpen()
     .whenTheScriptStarts()
     .thenThePopupShows(StartsWith('src/'), Contains('lib')));
 

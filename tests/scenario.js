@@ -156,8 +156,14 @@ class Scenario {
     return this.#step(() => this.#runButton().click());
   }
 
+  // Chromium reports a closed popup with the next frame, so this step waits until the popup is gone.
   whenThePopupIsClosedWith(control) {
-    return this.#step(() => (control === 'Esc' ? this.#page.keyboard.press('Escape') : this.#closeButton().click()));
+    return this.#step(async () => {
+      if (control === 'Esc') await this.#page.keyboard.press('Escape');
+      else await this.#closeButton().click();
+
+      await expect(this.#popup()).toHaveCount(0);
+    });
   }
 
   whenTheUserTypes(text) {
@@ -210,10 +216,6 @@ class Scenario {
 
       await expect.poll(() => this.#shownEntries()).toEqual(entries);
     });
-  }
-
-  thenNoPopupIsOpen() {
-    return this.#step(() => expect(this.#popup()).toHaveCount(0));
   }
 
   thenRunIsDisabled() {

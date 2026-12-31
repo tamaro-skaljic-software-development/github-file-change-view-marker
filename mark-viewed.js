@@ -36,7 +36,8 @@
     #mark-viewed-popup {
       box-sizing: border-box;
       width: min(480px, calc(100vw - 32px));
-      margin: auto;
+      max-height: 80vh;
+      margin: 15vh auto auto;
       padding: 16px;
       border: 1px solid var(--borderColor-default, ButtonBorder);
       border-radius: 12px;
@@ -428,6 +429,7 @@
   };
 
   try {
+    showProgress();
     scrollTo({ top: 0, behavior: 'instant' });
     await nextFrame();
     let next = 0; // list position of the first file that isn't done
