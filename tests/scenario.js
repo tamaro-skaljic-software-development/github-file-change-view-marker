@@ -118,7 +118,7 @@ class Scenario {
     return this.#step(async () => {
       await this.#startTheScript();
 
-      await this.#runButton().click();
+      await this.#startTheRun();
 
       await this.#finishTheRun();
     });
@@ -130,7 +130,7 @@ class Scenario {
 
       await this.#replaceTheEntriesWith(entries);
 
-      await this.#runButton().click();
+      await this.#startTheRun();
 
       await this.#finishTheRun();
     });
@@ -140,7 +140,7 @@ class Scenario {
     return this.#step(async () => {
       await this.#page.evaluate((href) => Object.assign(document.createElement('a'), { href }).click(), BOOKMARKLET);
 
-      await this.#runButton().click();
+      await this.#startTheRun();
 
       await this.#finishTheRun();
     });
@@ -166,13 +166,12 @@ class Scenario {
     return this.#step(() => this.#runButton().click());
   }
 
-  // Chromium reports a closed popup with the next frame, so this step waits until the popup is gone.
   whenThePopupIsClosedWith(control) {
     return this.#step(async () => {
       if (control === 'Esc') await this.#page.keyboard.press('Escape');
       else await this.#closeButton().click();
 
-      await expect(this.#popup()).toHaveCount(0);
+      await this.#waitUntilThePopupHasLeftThePage();
     });
   }
 
@@ -201,6 +200,10 @@ class Scenario {
         .getByRole('button', { name: 'Not Viewed' })
         .click(),
     );
+  }
+
+  whenTheRunStarts() {
+    return this.#step(() => this.#startTheRun());
   }
 
   whenTheRunFinishes() {
@@ -379,6 +382,17 @@ class Scenario {
     return modes.map((mode, i) => ({ mode, text: texts[i] }));
   }
 
+  async #startTheRun() {
+    await this.#runButton().click();
+
+    await this.#waitUntilThePopupHasLeftThePage();
+  }
+
+  // The script goes on with the popup's `close` event, which Chromium only sends with the next frame.
+  #waitUntilThePopupHasLeftThePage() {
+    return expect(this.#popup({ includeHidden: true })).toHaveCount(0);
+  }
+
   async #finishTheRun() {
     for (let second = 0; second < LONGEST_RUN_IN_SECONDS; second++) {
       await this.#page.clock.runFor(1000);
@@ -389,8 +403,8 @@ class Scenario {
     throw new Error(`The run didn't finish within ${LONGEST_RUN_IN_SECONDS} simulated seconds.`);
   }
 
-  #popup() {
-    return this.#page.getByRole('dialog', { name: 'Mark files as viewed' });
+  #popup(options) {
+    return this.#page.getByRole('dialog', { name: 'Mark files as viewed', ...options });
   }
 
   #modeSelects() {
