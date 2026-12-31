@@ -6,6 +6,7 @@ Decisions behind the script, with the options that were not taken.
 
 - **Taken:** The script takes over the page's request for its click, sends it again after each backoff delay, and gives the page the last response.
 - **Why:** [GitHub's page](github-page.md#viewed-button) shows a file as viewed right after the click, even when GitHub refuses the request. The button and the counter therefore don't tell whether GitHub has saved anything.
+- **Only for its own click:** The script takes over a request only when it names the clicked file. The user can click "Viewed" on another file in the meantime, and that request goes straight to GitHub.
 - **Not taken:**
   - **Clicking again:** The button already shows "Viewed", so the second click un-views the file.
   - **Clicking twice:** It doubles the requests while GitHub is already refusing them.
@@ -16,12 +17,22 @@ Decisions behind the script, with the options that were not taken.
 - **Taken:** The script waits for GitHub's response before the next click. A run takes one round trip longer per file.
 - **Not taken:** Clicking on while requests are pending. Several requests can fail at once then, and each would need its own backoff.
 
+## A Click Without Effect
+
+- **Taken:** When the page sends no request for a click, the script waits and tries again as after a refusal. Without a connection, or before the page has fully loaded, a later try works. The script only clicks again while the button isn't pressed.
+- **Not taken:** Going on with the next file at once. When the buttons don't react, they don't react for any file.
+
 ## After the Last Try
 
-- **Taken:** The run stops and asks for a reload.
+- **Taken:** The run stops, and the script refuses to run again before a reload. The page shows the refused file as viewed, so another run would skip it.
 - **Not taken:**
   - **Going on with the next file:** GitHub refuses it as well, and the page shows more and more files as viewed that aren't.
   - **Un-viewing the refused file on the page:** It takes another click and a faked response, while a reload shows the true state of every file.
+
+## Esc During a Request
+
+- **Taken:** The panel says that the run is stopping, and the script waits for the response, for at most 15 s. The final message then counts the file correctly.
+- **Not taken:** Stopping at once. GitHub may still accept the request, and the message couldn't tell whether the file is marked.
 
 ## Popup
 
@@ -34,6 +45,11 @@ Decisions behind the script, with the options that were not taken.
 
 - **Taken:** The popup starts with the entries of the last run, the same for all repositories. The first time, it starts with `EndsWith .stderr` and `EndsWith .snap`.
 - **Not taken:** The same entries on every start, or one empty entry. Both mean typing your own entries again for every run.
+
+## One-Line Build
+
+- **Taken:** The build finds comments with patterns, and it refuses a string that these patterns would damage.
+- **Not taken:** A JavaScript parser or minifier. It would be the only dependency of a script that otherwise needs none.
 
 ## Tests
 

@@ -27,5 +27,5 @@ Both container commands are approved, so run them without asking. Playwright run
 ## Script
 
 - `mark-viewed.js` stays one file without dependencies, because users paste it into the browser's console.
-- The build removes the comments and joins all lines. End every statement with a semicolon, and keep block comments and `//` between spaces out of strings.
+- The build removes the comments and joins all lines, so end every statement with a semicolon. It refuses a string that contains `/*` or `//` between spaces, because it would damage it.
 - [GitHub's "Files Changed" Page](docs/github-page.md) lists what the script relies on. When GitHub changes its page, update that document and `tests/github-page.js` with the script.

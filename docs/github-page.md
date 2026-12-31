@@ -19,13 +19,15 @@ Checked on 2026-12-30 and 2026-12-31, on public pull requests with 7 to 1,121 fi
 - The button has `aria-pressed="false"` and the label "Not Viewed", or `aria-pressed="true"` and the label "Viewed".
 - A click switches the button and the counter immediately and collapses the diff. The page sends the request afterward.
 - When GitHub refuses the request, the page changes nothing back and shows no error.
-- An inactive button ignores clicks. GitHub shows it in views that don't cover the whole pull request.
+- The view of an earlier commit has neither "Viewed" buttons nor the counter. The view of the latest commit has both.
+- The page's code also contains an inactive button, which ignores clicks, for files that can only be marked in the view of all files.
 
 ## Request
 
 - **Mark as viewed:** `POST /<owner>/<repo>/pull/<number>/file_review` with `{"path": "<path>", "viewed": "viewed"}`
 - **Undo:** `DELETE` on the same address with `{"path": "<path>", "_method": "delete"}`
 - The page calls `window.fetch` at the time of the click, so a script can wrap it. The body is a string, so the same call can be sent again.
+- The path in the request is the path in the heading, also for removed files. For renamed files, it is the new path.
 - The page only looks at whether the response is successful. It then updates its cached data, which it shows when it opens the view again without a reload.
 
 ## Counter
