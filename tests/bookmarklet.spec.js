@@ -1,5 +1,5 @@
-const { execFileSync } = require('node:child_process');
-const { copyFileSync, mkdtempSync, readFileSync } = require('node:fs');
+const { spawnSync } = require('node:child_process');
+const { existsSync, mkdtempSync, readFileSync, writeFileSync } = require('node:fs');
 const { tmpdir } = require('node:os');
 const { join } = require('node:path');
 
@@ -7,26 +7,50 @@ const { expect, test } = require('@playwright/test');
 
 const { givenAPullRequest } = require('./scenario');
 
-const REPOSITORY = join(__dirname, '..');
-
 const BUILD_SCRIPT = 'build-mark-viewed-bookmarklet.js';
 
-// The build writes beside itself, and the container can only read the repository.
-const buildInACopy = () => {
+const BOOKMARKLET = 'mark-viewed.bookmarklet.js';
+
+const inRepository = (name) => readFileSync(join(__dirname, '..', name), 'utf8');
+
+// The build writes beside itself, and the container can only read the repository. So it runs on a copy.
+const build = (source) => {
   const folder = mkdtempSync(join(tmpdir(), 'bookmarklet-'));
 
-  for (const name of [BUILD_SCRIPT, 'mark-viewed.js']) copyFileSync(join(REPOSITORY, name), join(folder, name));
+  writeFileSync(join(folder, BUILD_SCRIPT), inRepository(BUILD_SCRIPT));
 
-  const output = execFileSync('node', [join(folder, BUILD_SCRIPT)], { encoding: 'utf8' });
+  writeFileSync(join(folder, 'mark-viewed.js'), source);
 
-  const [writtenFile] = output.split(' ');
+  const { stderr, stdout } = spawnSync('node', [join(folder, BUILD_SCRIPT)], { encoding: 'utf8' });
 
-  return readFileSync(join(folder, writtenFile), 'utf8');
+  const bookmarklet = join(folder, BOOKMARKLET);
+
+  return { bookmarklet: existsSync(bookmarklet) ? readFileSync(bookmarklet, 'utf8') : null, stderr, stdout };
 };
 
 test('the checked-in bookmarklet is the current build of the script', () => {
-  expect(readFileSync(join(REPOSITORY, 'mark-viewed.bookmarklet.js'), 'utf8')).toBe(buildInACopy());
+  const { bookmarklet, stdout } = build(inRepository('mark-viewed.js'));
+
+  expect(inRepository(BOOKMARKLET)).toBe(bookmarklet);
+
+  expect(stdout).toContain(BOOKMARKLET);
 });
+
+for (const { damaged, lines } of [
+  { damaged: 'a string with //', lines: ["  const NOTE = 'one // two';"] },
+  { damaged: 'a string with /*', lines: ["  const NOTE = 'one /* two */ three';"] },
+  { damaged: 'a text over several lines with //', lines: ['  const NOTE = `', '    one // two', '  `;'] },
+]) {
+  test(`the build refuses ${damaged}, which it would cut off`, () => {
+    const [firstLine, ...otherLines] = inRepository('mark-viewed.js').split('(async () => {');
+
+    const { bookmarklet, stderr } = build(`${firstLine}(async () => {\n${lines.join('\n')}${otherLines.join('')}`);
+
+    expect(bookmarklet).toBeNull();
+
+    expect(stderr).toMatch(/mark-viewed\.js:\d+: .*one/);
+  });
+}
 
 test('the bookmarklet marks files', ({ page }) =>
   givenAPullRequest(page)
