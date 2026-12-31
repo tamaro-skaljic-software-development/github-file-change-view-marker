@@ -1,0 +1,17 @@
+# Playwright with its own browser, for the tests in this folder. AGENTS.md shows how to build and run it.
+ARG PLAYWRIGHT_VERSION=1.66.1
+
+FROM mcr.microsoft.com/playwright:v${PLAYWRIGHT_VERSION}-noble
+
+# FROM ends the scope of an argument, so it is declared once more.
+ARG PLAYWRIGHT_VERSION
+
+COPY --from=ghcr.io/pnpm/pnpm:12.4.2 /opt/pnpm /opt/pnpm
+
+# Node looks for packages in every parent folder. From /repository/tests, it finds them here at the root,
+# so the shared repository needs no node_modules folder.
+RUN /opt/pnpm/pnpm add --dir / --save-exact @playwright/test@${PLAYWRIGHT_VERSION}
+
+WORKDIR /repository/tests
+
+ENTRYPOINT ["/node_modules/.bin/playwright", "test"]
