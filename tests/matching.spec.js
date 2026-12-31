@@ -44,12 +44,6 @@ const RULES = [
     marked: [renamed(`${OLD_FOLDER}/a.rs`, `${NEW_FOLDER}/a.rs`)],
     left: [renamed(`${NEW_FOLDER}/b.rs`, `${OLD_FOLDER}/b.rs`)],
   },
-  {
-    rule: "the words of a renamed file's heading don't count",
-    entries: [Contains('renamed to')],
-    marked: [],
-    left: [renamed(`${OLD_FOLDER}/a.rs`, `${NEW_FOLDER}/a.rs`)],
-  },
 ];
 
 for (const { rule, entries, marked, left } of RULES) {

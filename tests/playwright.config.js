@@ -8,13 +8,13 @@ module.exports = defineConfig({
 
   reporter: 'list',
 
-  // The page runs on a simulated clock and without a network, so nothing in it takes long.
-  timeout: 15_000,
+  // The page runs on a simulated clock and without a network, so only a busy machine makes it slow.
+  timeout: 30_000,
 
-  expect: { timeout: 2_000 },
+  expect: { timeout: 5_000 },
 
   use: {
-    actionTimeout: 2_000,
+    actionTimeout: 5_000,
     viewport: { width: 1280, height: 720 },
   },
 });

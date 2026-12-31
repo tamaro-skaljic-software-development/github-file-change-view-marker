@@ -28,6 +28,8 @@ const viewed = (path) => ({ path, viewed: true });
 
 const renamed = (oldPath, path) => ({ path, oldPath });
 
+const slowly = (answer, afterMs) => ({ answer, afterMs });
+
 const filesNamed = (pattern, count) => Array.from({ length: count }, (_, i) => pattern.replace('#', i + 1));
 
 const timesBetween = (requests) => requests.slice(1).map((request, i) => request.at - requests[i].at);
@@ -35,7 +37,7 @@ const timesBetween = (requests) => requests.slice(1).map((request, i) => request
 class Scenario {
   #page;
 
-  #pullRequest = { files: [], diffLoading: 'at once', list: 'complete', answers: {} };
+  #pullRequest = { files: [], diffLoading: 'at once', list: 'complete', viewedButtons: 'shown', answers: {} };
 
   #messages = [];
 
@@ -72,6 +74,12 @@ class Scenario {
     return this;
   }
 
+  whoseViewHasNoViewedButtons() {
+    this.#pullRequest.viewedButtons = 'missing';
+
+    return this;
+  }
+
   whoseRandomNumbersAre(number) {
     this.#steps.unshift(() =>
       this.#page.addInitScript((fixedNumber) => {
@@ -83,7 +91,7 @@ class Scenario {
   }
 
   // The answers are given in order, and the last one repeats: 'accepted', an HTTP status, 'failed connection', or
-  // 'no response'.
+  // 'no response', or one of these given `slowly`.
   whereGitHubAnswers(path, ...answers) {
     this.#pullRequest.answers[path] = answers;
 
@@ -146,6 +154,8 @@ class Scenario {
     return this.#step(async () => {
       const entries = await this.#shownEntries();
 
+      expect(entries, 'the entries to remove one from').toContainEqual(entry);
+
       const position = entries.findIndex(({ mode, text }) => mode === entry.mode && text === entry.text);
 
       await this.#removeButtons().nth(position).click();
@@ -164,6 +174,15 @@ class Scenario {
 
       await expect(this.#popup()).toHaveCount(0);
     });
+  }
+
+  // Such as when GitHub opens another page without a full reload.
+  whenThePageDropsThePopup() {
+    return this.#step(() => this.#popup().evaluate((popup) => popup.remove()));
+  }
+
+  whenTheUserScrollsToTheEnd() {
+    return this.#step(() => this.#page.evaluate(() => window.scrollTo(0, document.body.scrollHeight)));
   }
 
   whenTheUserTypes(text) {
@@ -216,6 +235,10 @@ class Scenario {
 
       await expect.poll(() => this.#shownEntries()).toEqual(entries);
     });
+  }
+
+  thenNoPopupIsOpen() {
+    return this.#step(() => expect(this.#popup()).toHaveCount(0));
   }
 
   thenRunIsDisabled() {
@@ -401,4 +424,4 @@ class Scenario {
 
 const givenAPullRequest = (page) => new Scenario(page);
 
-module.exports = { Contains, EndsWith, StartsWith, filesNamed, givenAPullRequest, renamed, viewed };
+module.exports = { Contains, EndsWith, StartsWith, filesNamed, givenAPullRequest, renamed, slowly, viewed };

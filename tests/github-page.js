@@ -4,7 +4,7 @@
 const PULL_REQUEST_URL = 'https://github.com/octo-org/octo-repo/pull/1/changes';
 
 // Runs inside the browser.
-const startPage = ({ files, diffLoading, list, answers }) => {
+const startPage = ({ files, diffLoading, list, viewedButtons, answers }) => {
   const HEADER_HEIGHT = 44;
 
   const DIFF_HEIGHT = 300;
@@ -35,9 +35,13 @@ const startPage = ({ files, diffLoading, list, answers }) => {
 
     const remaining = answers[path] ?? ['accepted'];
 
-    const answer = remaining.length > 1 ? remaining.shift() : remaining[0];
+    const next = remaining.length > 1 ? remaining.shift() : remaining[0];
+
+    const { answer, afterMs } = next.answer ? next : { answer: next, afterMs: 0 };
 
     gitHub.requests.push({ url, method, path, at: Date.now() });
+
+    if (afterMs) await new Promise((resolve) => setTimeout(resolve, afterMs));
 
     if (answer === 'no response') return new Promise(() => {});
 
@@ -51,6 +55,8 @@ const startPage = ({ files, diffLoading, list, answers }) => {
   };
 
   const showCounter = () => {
+    if (viewedButtons === 'missing') return;
+
     const viewed = files.filter((file) => file.viewed).length;
 
     document.querySelector('#counter').textContent = `${viewed} of ${files.length} files viewed`;
@@ -116,7 +122,7 @@ const startPage = ({ files, diffLoading, list, answers }) => {
       <div role="region" id="diff-${file.position}">
         <div data-diff-header-wrapper="true" style="height: ${HEADER_HEIGHT}px">
           <h3><a href="#diff-${file.position}">${heading(file)}</a></h3>
-          ${file.isLoaded ? viewedButton(file) : ''}
+          ${file.isLoaded && viewedButtons === 'shown' ? viewedButton(file) : ''}
         </div>
         ${contentOf(file)}
       </div>`;
@@ -127,7 +133,7 @@ const startPage = ({ files, diffLoading, list, answers }) => {
 
   const loadDiffsNearTheViewport = () => {
     for (const file of files) {
-      if (file.isLoaded || file.isLoading || !file.row.isConnected) continue;
+      if (file.isLoaded || file.isLoading || file.neverLoads || !file.row.isConnected) continue;
 
       const { top, bottom } = file.row.getBoundingClientRect();
 
@@ -171,7 +177,7 @@ const startPage = ({ files, diffLoading, list, answers }) => {
 
     file.viewed = Boolean(file.viewed);
 
-    file.isLoaded = file.viewed || diffLoading === 'at once';
+    file.isLoaded = file.viewed || (diffLoading === 'at once' && !file.neverLoads);
 
     file.row = document.createElement('div');
 
@@ -202,13 +208,14 @@ const startPage = ({ files, diffLoading, list, answers }) => {
 
 // The HTML of a pull request.
 //
-// - files: `{ path, oldPath?, viewed?, ignoredClicks?, requestDelayMs? }`
+// - files: `{ path, oldPath?, viewed?, neverLoads?, ignoredClicks?, requestDelayMs? }`
 // - diffLoading: 'at once' or 'near the viewport'
 // - list: 'complete' or 'virtual', which only keeps the rows near the viewport in the page
+// - viewedButtons: 'shown', or 'missing' like in the view of an earlier commit, which has no counter either
 // - answers: for a path, what the server answers to its requests in order: 'accepted', an HTTP status,
-//   'failed connection', or 'no response'
-const pullRequestPage = ({ files, diffLoading, list, answers }) => {
-  const options = JSON.stringify({ files, diffLoading, list, answers }).replaceAll('<', '\\u003c');
+//   'failed connection', or 'no response', or one of these with a delay as `{ answer, afterMs }`
+const pullRequestPage = ({ files, diffLoading, list, viewedButtons, answers }) => {
+  const options = JSON.stringify({ files, diffLoading, list, viewedButtons, answers }).replaceAll('<', '\\u003c');
 
   return `<!DOCTYPE html>
     <html lang="en" data-color-mode="dark">

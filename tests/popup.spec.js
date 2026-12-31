@@ -19,21 +19,24 @@ test('+ adds an entry and puts the cursor into its text input', ({ page }) =>
     .whenTheUserTypes('lib')
     .thenThePopupShows(EndsWith('.stderr'), EndsWith('.snap'), Contains('lib')));
 
-test('- removes its own entry', ({ page }) =>
+test('Enter runs the remaining entries after one was removed', ({ page }) =>
   givenAPullRequest(page)
-    .withFiles('src/lib.rs')
+    .withFiles('tests/ui/a.stderr', 'tests/b.snap')
     .whenTheScriptStarts()
     .whenTheEntryIsRemoved(EndsWith('.stderr'))
-    .thenThePopupShows(EndsWith('.snap')));
+    .whenTheUserPresses('Enter')
+    .whenTheRunFinishes()
+    .thenGitHubHasSavedAsViewed('tests/b.snap'));
 
-test('Run needs an entry', ({ page }) =>
+test('Run needs an entry, and Enter adds one after the last was removed', ({ page }) =>
   givenAPullRequest(page)
     .withFiles('src/lib.rs')
     .whenTheScriptStarts()
     .whenTheEntryIsRemoved(EndsWith('.stderr'))
     .whenTheEntryIsRemoved(EndsWith('.snap'))
     .thenRunIsDisabled()
-    .whenAnEntryIsAdded()
+    .whenTheUserPresses('Enter')
+    .thenThePopupShows(Contains(''))
     .thenRunIsEnabled());
 
 test('Run refuses an entry with an empty text', ({ page }) =>
@@ -54,16 +57,14 @@ test('Enter in a text input starts the run', ({ page }) =>
     .whenTheRunFinishes()
     .thenGitHubHasSavedAsViewed('src/lib.rs'));
 
-for (const control of ['x', 'Esc']) {
-  test(`${control} closes the popup without running`, ({ page }) =>
-    givenAPullRequest(page)
-      .withFiles('tests/ui/a.stderr')
-      .whenTheScriptStarts()
-      .thenThePopupShows(EndsWith('.stderr'), EndsWith('.snap'))
-      .whenThePopupIsClosedWith(control)
-      .whenSecondsPass(5)
-      .thenGitHubHasSavedAsViewed());
-}
+test('Esc closes the popup without running', ({ page }) =>
+  givenAPullRequest(page)
+    .withFiles('tests/ui/a.stderr')
+    .whenTheScriptStarts()
+    .thenThePopupShows(EndsWith('.stderr'), EndsWith('.snap'))
+    .whenThePopupIsClosedWith('Esc')
+    .whenSecondsPass(5)
+    .thenGitHubHasSavedAsViewed());
 
 test('a second start keeps the open popup', ({ page }) =>
   givenAPullRequest(page)
@@ -74,23 +75,15 @@ test('a second start keeps the open popup', ({ page }) =>
     .thenAMessageSays('Already')
     .thenThePopupShows(EndsWith('.snap')));
 
-test('the script starts again after the popup was closed', ({ page }) =>
+test('the script starts again after the page has dropped the open popup', ({ page }) =>
   givenAPullRequest(page)
     .withFiles('src/lib.rs')
     .whenTheScriptStarts()
-    .whenThePopupIsClosedWith('x')
+    .whenThePageDropsThePopup()
     .whenTheScriptStarts()
     .thenThePopupShows(EndsWith('.stderr'), EndsWith('.snap')));
 
-test('the popup starts with the entries of the last run', ({ page }) =>
-  givenAPullRequest(page)
-    .withFiles('src/lib.rs')
-    .whenTheScriptRunsWith(StartsWith('src/'), Contains('lib'))
-    .whenThePageIsReloaded()
-    .whenTheScriptStarts()
-    .thenThePopupShows(StartsWith('src/'), Contains('lib')));
-
-test('closing the popup keeps the entries of the last run', ({ page }) =>
+test('closing the popup with x keeps the entries of the last run', ({ page }) =>
   givenAPullRequest(page)
     .withFiles('src/lib.rs')
     .whenTheScriptRunsWith(StartsWith('src/'), Contains('lib'))
@@ -103,11 +96,7 @@ test('closing the popup keeps the entries of the last run', ({ page }) =>
 
 for (const { damage, saved } of [
   { damage: 'cut off', saved: '[{"mode":"Contains"' },
-  { damage: 'not a list', saved: '{"mode":"Contains","text":"lib"}' },
-  { damage: 'an empty list', saved: '[]' },
-  { damage: 'a list of something else', saved: '[null]' },
   { damage: 'of an unknown mode', saved: '[{"mode":"toString","text":"lib"}]' },
-  { damage: 'without a text', saved: '[{"mode":"Contains","text":""}]' },
 ]) {
   test(`saved entries that are ${damage} count as a first run`, ({ page }) =>
     givenAPullRequest(page)

@@ -31,9 +31,13 @@
   const HEADER = '[data-diff-header-wrapper]';
   const VIEWED_BUTTON = 'button[class*="MarkAsViewedButton"], button[aria-pressed][aria-label$="Viewed"]';
 
+  const POPUP_ID = 'mark-viewed-popup';
+  const POPUP_TITLE = 'Mark files as viewed';
+  const PANEL_ID = 'mark-viewed-panel';
+
   // GitHub's colors for the current theme, with the browser's own as a fallback
   const POPUP_STYLE = `
-    #mark-viewed-popup {
+    #${POPUP_ID} {
       box-sizing: border-box;
       width: min(480px, calc(100vw - 32px));
       max-height: 80vh;
@@ -120,22 +124,34 @@
     }
   `;
 
-  if (window.__markViewed && window.__markViewed.running) {
+  // [viewed, total] from the "12 of 339 files viewed" that the toolbar holds for screen readers
+  const viewedCounter = () => {
+    const counter = [...document.querySelectorAll('.sr-only')]
+      .map((element) => element.textContent)
+      .find((text) => /^\d+ of \d+ files? viewed$/.test(text));
+
+    return (counter?.match(/\d+/g) ?? []).map(Number);
+  };
+
+  if (document.querySelector(`#${POPUP_ID}`) || window.__markViewed?.running) {
     alert('Already open or running. Press Esc to close or stop it.');
+    return;
+  }
+  const unconfirmed = window.__markViewed?.unconfirmed;
+
+  if (unconfirmed) {
+    alert(`Reload the page first. It shows ${unconfirmed} as viewed, but GitHub hasn't confirmed it.`);
     return;
   }
   if (!document.querySelector(HEADER)) {
     alert('No diffs found. Run this on the "Files changed" tab of a pull request.');
     return;
   }
-  const state = (window.__markViewed = {
-    running: true,
-    done: new Set(), // list positions of the files that need nothing more
-    marked: [],
-    alreadyViewed: [],
-    failed: [],
-    problem: null, // why GitHub hasn't accepted the last file, as a sentence
-  });
+  // The view of an earlier commit has neither, and neither does the page of a user who isn't signed in.
+  if (viewedCounter().length === 0 && !document.querySelector(VIEWED_BUTTON)) {
+    alert('This page has no "Viewed" buttons. Sign in to GitHub, and select "All commits" on the "Files changed" tab.');
+    return;
+  }
 
   const element = (tag, properties, ...children) => {
     const created = Object.assign(document.createElement(tag), properties);
@@ -147,12 +163,12 @@
 
   // The entries of the last run. Saved entries that can't be read count as a first run.
   const lastEntries = () => {
-    const isEntry = (entry) => Object.hasOwn(MODES, entry?.mode) && typeof entry.text === 'string' && entry.text !== '';
+    const isEntry = (entry) => Object.hasOwn(MODES, entry?.mode) && typeof entry.text === 'string';
 
     try {
       const saved = JSON.parse(localStorage.getItem(SAVED_ENTRIES));
 
-      if (Array.isArray(saved) && saved.length > 0 && saved.every(isEntry)) return saved;
+      if (saved?.every(isEntry)) return saved;
     } catch (error) {
       console.warn('[mark-viewed] Could not read the entries of the last run:', error);
     }
@@ -193,6 +209,9 @@
             row.remove();
 
             runButton.disabled = rows.children.length === 0;
+
+            // The focus was on the removed button.
+            (runButton.disabled ? addButton : runButton).focus();
           },
         });
 
@@ -221,12 +240,12 @@
 
       const popup = element(
         'dialog',
-        { id: 'mark-viewed-popup', ariaLabel: 'Mark files as viewed' },
+        { id: POPUP_ID, ariaLabel: POPUP_TITLE },
         element('style', { textContent: POPUP_STYLE }),
         element(
           'form',
           { method: 'dialog' },
-          element('header', {}, element('h2', { textContent: 'Mark files as viewed' }), closeButton),
+          element('header', {}, element('h2', { textContent: POPUP_TITLE }), closeButton),
           rows,
           element('footer', {}, addButton, runButton),
         ),
@@ -249,13 +268,19 @@
 
   const entries = await askForEntries();
 
-  if (!entries) {
-    state.running = false;
-
-    return;
-  }
+  if (!entries) return;
 
   saveEntries(entries);
+
+  const state = (window.__markViewed = {
+    running: true,
+    done: new Set(), // list positions of the files that need nothing more
+    marked: [],
+    alreadyViewed: [],
+    failed: [],
+    problem: null, // why GitHub hasn't accepted the last file, as a sentence
+    unconfirmed: null, // the path of a file that the page may show as viewed, although GitHub hasn't confirmed it
+  });
 
   // Ends the run early. Its reason is a sentence for the panel.
   const stop = new AbortController();
@@ -279,10 +304,11 @@
   const scrollByPx = (dy) => window.scrollBy({ top: dy, behavior: 'instant' });
   const inView = (rect) => rect.bottom > 0 && rect.top < innerHeight;
 
-  // The path in a header, without the invisible direction marks around it. The heading of a renamed file ends with
-  // "<old path> renamed to <new path>".
-  const pathIn = (header) =>
-    (header.querySelector('h3')?.textContent ?? '').replace(/\p{Cf}/gu, '').split(' renamed to ').at(-1).trim();
+  // GitHub surrounds a path with invisible direction marks.
+  const withoutMarks = (text) => text.replace(/\p{Cf}/gu, '').trim();
+
+  // The path in a header. The heading of a renamed file ends with "<old path> renamed to <new path>".
+  const pathIn = (header) => withoutMarks(header.querySelector('h3')?.textContent ?? '').split(' renamed to ').at(-1);
 
   // The rendered files, in list order. Each file has one header; the header's parent also holds the
   // diff or its "Loading" placeholder. Large PRs use a virtualized list that only renders the files
@@ -302,21 +328,15 @@
   const findFile = (index) => files().find((file) => file.index === index);
   const isTarget = (path) => entries.some(({ mode, text }) => MODES[mode](path, text));
   const viewedButton = (file) => file?.header.querySelector(VIEWED_BUTTON);
-  const showsViewed = (button) => button.getAttribute('aria-pressed') === 'true';
-  // [viewed, total] from the "12 of 339 files viewed" that the toolbar holds for screen readers
-  const viewedCounter = () => {
-    const counter = [...document.querySelectorAll('.sr-only')]
-      .map((element) => element.textContent)
-      .find((text) => /^\d+ of \d+ files? viewed$/.test(text));
 
-    return (counter?.match(/\d+/g) ?? []).map(Number);
-  };
+  const showsViewed = (button) => button?.getAttribute('aria-pressed') === 'true';
+
   const totalFiles = viewedCounter()[1];
 
-  document.querySelector('#mark-viewed-panel')?.remove(); // the one of an earlier run
+  document.querySelector(`#${PANEL_ID}`)?.remove(); // the one of an earlier run
 
   const panel = element('div', {
-    id: 'mark-viewed-panel',
+    id: PANEL_ID,
     style:
       'position:fixed;right:16px;bottom:16px;z-index:2147483647;box-sizing:border-box;max-width:calc(100vw - 32px);' +
       'padding:8px 12px;border-radius:6px;background:rgb(31,35,40);color:white;font:12px/1.5 system-ui,sans-serif;' +
@@ -334,21 +354,43 @@
   };
 
   const onKeyDown = (event) => {
-    if (event.key === 'Escape') stop.abort('Stopped.');
+    if (event.key !== 'Escape') return;
+
+    stop.abort('Stopped.');
+
+    showProgress('Stopping …');
   };
+
   addEventListener('keydown', onKeyDown, true);
 
   // GitHub's page shows a file as viewed right after the click and keeps showing it when GitHub refuses the request.
   // A second click would un-view the file, so a refused request has to be sent again instead. That's why the request
   // for a click of this script is taken over from the page, which gets the response to the last try.
   const originalFetch = window.fetch;
-  let takeOver = null; // gets the next "Viewed" request while a click of this script waits for it
-  window.fetch = function (input) {
+
+  let awaited = null; // the click of this script that waits for its request, as `{ path, takeOver }`
+
+  // The path that a "Viewed" request names, or undefined when it can't be read.
+  const pathInRequest = (init) => {
+    try {
+      return withoutMarks(JSON.parse(init.body).path);
+    } catch {
+      return undefined;
+    }
+  };
+
+  window.fetch = function (input, init) {
     const send = () => originalFetch.apply(this, arguments);
 
-    if (!takeOver || !String(input?.url ?? input).includes('/file_review')) return send();
+    // The user can click "Viewed" on another file in the meantime.
+    const isAwaited =
+      awaited &&
+      String(input?.url ?? input).includes('/file_review') &&
+      pathInRequest(init) === awaited.path;
 
-    return new Promise((answerPage) => takeOver({ send, answerPage }));
+    if (!isAwaited) return send();
+
+    return new Promise((answerPage) => awaited.takeOver({ send, answerPage }));
   };
 
   // Resolves to what went wrong with a sent request, or to null when GitHub has accepted it.
@@ -363,15 +405,20 @@
   // Clicks "Viewed" on a file, and tries again after each backoff delay until GitHub accepts the request.
   // Resolves to the problem of the last try, or to null when GitHub has accepted the request.
   const tryToView = async (file) => {
+    const button = () => viewedButton(findFile(file.index));
+
     let request;
 
     const requested = new Promise((resolve) => {
-      takeOver = (takenOver) => {
-        takeOver = null;
+      awaited = {
+        path: file.path,
+        takeOver: (takenOver) => {
+          awaited = null;
 
-        request = takenOver;
+          request = takenOver;
 
-        resolve();
+          resolve();
+        },
       };
     });
 
@@ -389,23 +436,25 @@
       }
 
       if (!request) {
-        const button = viewedButton(findFile(file.index));
-
-        if (button && !showsViewed(button)) button.click();
+        if (!showsViewed(button())) button()?.click();
 
         await Promise.race([requested, delay(REQUEST_TIMEOUT_MS)]);
       }
 
       sending = request?.send();
 
-      problem = sending ? await problemWith(sending, file.path) : `GitHub's page sent no request for ${file.path}.`;
+      if (sending) problem = await problemWith(sending, file.path);
+      else if (showsViewed(button())) problem = `GitHub's page sent no request for ${file.path}.`;
+      else problem = `The "Viewed" button of ${file.path} doesn't react.`;
 
       if (!problem) break;
     }
 
-    takeOver = null;
+    awaited = null;
 
     request?.answerPage(sending ?? request.send());
+
+    if (problem && (request || showsViewed(button()))) state.unconfirmed = file.path;
 
     return problem;
   };
@@ -507,7 +556,12 @@
       `${state.alreadyViewed.length} were already viewed.`,
   ];
   if (state.problem) {
-    lines.unshift(state.problem, 'The page may still show it as viewed. Reload the page before you run again.');
+    lines.unshift(
+      state.problem,
+      state.unconfirmed
+        ? 'The page may still show it as viewed. Reload the page before you run again.'
+        : 'Open "Files changed" with all commits of the pull request, and run again.',
+    );
   }
   if (stop.signal.aborted) lines.unshift(stop.signal.reason);
   if (state.failed.length) lines.push(`${state.failed.length} file(s) could not be marked (listed in the console).`);
