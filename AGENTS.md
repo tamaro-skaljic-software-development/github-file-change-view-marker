@@ -24,6 +24,22 @@ Run these in PowerShell, from the root of the repository. On Linux, leave out `w
 
 Both container commands are approved, so run them without asking. Playwright runs only in this container and never gets installed on Windows. The container has no network and can only read the repository.
 
+## Checking on GitHub
+
+The tests use a copy of GitHub's page, so they don't notice when GitHub changes the real one. To try the script there without marking anything, replace `window.fetch` in the console of a pull request first. The script then gets these responses, and nothing reaches GitHub:
+
+```js
+const realFetch = window.fetch;
+const statuses = [200, 429]; // then 200 for every further request
+
+window.fetch = (input, init) =>
+  String(input).includes('/file_review')
+    ? Promise.resolve(new Response('{}', { status: statuses.shift() ?? 200 }))
+    : realFetch(input, init);
+```
+
+The page shows the files as viewed until it is reloaded.
+
 ## Script
 
 - `mark-viewed.js` stays one file without dependencies, because users paste it into the browser's console.
