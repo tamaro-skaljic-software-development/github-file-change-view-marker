@@ -37,6 +37,7 @@ Decisions behind the script, with the options that were not taken.
 ## Esc During a Request
 
 - **Taken:** The panel says that the run is stopping, and the script waits for the response, for at most 15 s. The final message then counts the file correctly.
+- **Late request:** The page may send its request only during a backoff delay. After Esc, the script still sends it on and waits for the response, because the page already shows the file as viewed.
 - **Not taken:** Stopping at once. GitHub may still accept the request, and the message couldn't tell whether the file is marked.
 
 ## Popup

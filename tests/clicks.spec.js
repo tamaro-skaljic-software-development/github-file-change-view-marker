@@ -132,6 +132,27 @@ test('Esc stops the run during a wait', ({ page }) =>
     .thenGitHubHasSavedAsViewed()
     .thenGitHubGotNoRequestFor('tests/ui/b.stderr'));
 
+test('Esc during a wait leaves a button alone that ignored a click', ({ page }) =>
+  givenAPullRequest(page)
+    .withFiles({ path: 'tests/ui/a.stderr', ignoredClicks: 1 })
+    .whenTheScriptStarts()
+    .whenTheRunStarts()
+    .whenSecondsPass(2)
+    .whenTheUserPresses('Escape')
+    .whenTheRunFinishes()
+    .thenGitHubHasSavedAsViewed());
+
+test('Esc during a wait first gets the response to a request that the page sent late', ({ page }) =>
+  givenAPullRequest(page)
+    .withFiles({ path: 'tests/ui/a.stderr', requestDelayMs: 2000 })
+    .whereGitHubAnswers('tests/ui/a.stderr', slowly('accepted', 5000))
+    .whenTheScriptStarts()
+    .whenTheRunStarts()
+    .whenSecondsPass(3)
+    .whenTheUserPresses('Escape')
+    .whenTheRunFinishes()
+    .thenThePanelSays('Stopped', 'Marked 1 file(s)'));
+
 test('the panel shows the progress before GitHub has answered the first click', ({ page }) =>
   givenAPullRequest(page)
     .withFiles('tests/ui/a.stderr')

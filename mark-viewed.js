@@ -443,7 +443,8 @@
 
         await pause(delayMs);
 
-        if (stop.signal.aborted) break;
+        // After a stop, only a request that the page sent during this pause still goes out.
+        if (stop.signal.aborted && (sending || !request)) break;
       }
 
       if (!request) {
@@ -463,7 +464,7 @@
 
     awaited = null;
 
-    request?.answerPage(sending ?? request.send());
+    request?.answerPage(sending);
 
     if (problem && (request || showsViewed(button()))) state.unconfirmed = file.path;
 
