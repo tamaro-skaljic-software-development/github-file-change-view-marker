@@ -44,6 +44,12 @@ const RULES = [
     marked: [renamed(`${OLD_FOLDER}/a.rs`, `${NEW_FOLDER}/a.rs`)],
     left: [renamed(`${NEW_FOLDER}/b.rs`, `${OLD_FOLDER}/b.rs`)],
   },
+  {
+    rule: 'a path can contain "renamed to" itself',
+    entries: [StartsWith('tests/')],
+    marked: ['tests/a renamed to b.rs', renamed('src/c renamed to d.rs', 'tests/c renamed to d.rs')],
+    left: ['src/a renamed to tests/b.rs'],
+  },
 ];
 
 for (const { rule, entries, marked, left } of RULES) {

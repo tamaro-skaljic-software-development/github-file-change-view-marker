@@ -2,6 +2,11 @@
 
 Decisions behind the script, with the options that were not taken.
 
+## Path of a Renamed File
+
+- **Taken:** The script reads the new path from [its own text node](github-page.md#files) in the heading.
+- **Not taken:** Splitting the heading's text at `renamed to`. A path can contain these words itself, and the script would then use only the part after them.
+
 ## Retrying a Refused Click
 
 - **Taken:** The script takes over the page's request for its click, sends it again after each backoff delay, and gives the page the last response.

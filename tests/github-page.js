@@ -92,10 +92,11 @@ const startPage = ({ files, diffLoading, list, viewedButtons, answers }) => {
 
     if (!oldPath) return `<code>${marked(path)}</code>`;
 
+    // The empty comments keep the texts apart, like in the HTML from GitHub's server.
     return `<code>
       <span aria-hidden="true">
         ${marked(shortened(oldPath))} <svg width="16" height="16"></svg> ${marked(shortened(path))}</span
-      ><span class="sr-only">${oldPath} renamed to ${path} </span>
+      ><span class="sr-only">${oldPath}<!-- --> renamed to <!-- -->${path}<!-- --> </span>
     </code>`;
   };
 

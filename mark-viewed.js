@@ -307,8 +307,19 @@
   // GitHub surrounds a path with invisible direction marks.
   const withoutMarks = (text) => text.replace(/\p{Cf}/gu, '').trim();
 
-  // The path in a header. The heading of a renamed file ends with "<old path> renamed to <new path>".
-  const pathIn = (header) => withoutMarks(header.querySelector('h3')?.textContent ?? '').split(' renamed to ').at(-1);
+  // The path in a header. The heading of a renamed file holds "<old path> renamed to <new path>" for screen readers.
+  // Each part is a text node of its own. Splitting the text would cut a path that contains " renamed to " itself.
+  const pathIn = (header) => {
+    const heading = header.querySelector('h3');
+
+    const renameParts = [...(heading?.querySelector('.sr-only')?.childNodes ?? [])].filter(
+      ({ nodeType }) => nodeType === Node.TEXT_NODE,
+    );
+
+    const newPath = renameParts[2];
+
+    return withoutMarks((newPath ?? heading)?.textContent ?? '');
+  };
 
   // The rendered files, in list order. Each file has one header; the header's parent also holds the
   // diff or its "Loading" placeholder. Large PRs use a virtualized list that only renders the files

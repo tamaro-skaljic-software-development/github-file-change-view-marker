@@ -11,6 +11,7 @@ Checked on 2026-12-30 and 2026-12-31, on public pull requests with 7 to 1,121 fi
 - A renamed file's heading holds three texts in this order:
   - the old path and the new path, each cut to its last 40 characters
   - `<old path> renamed to <new path>` with both full paths, for screen readers only
+- The text for screen readers is in an element with the class `sr-only`, which the headings of other files don't have. In it, the old path, `renamed to`, and the new path are separate text nodes.
 - The page renders all headings at once, but it loads a diff only when it comes near the viewport. The "Viewed" button appears together with the diff.
 - The page's code also contains a list that only renders the rows near the viewport. Each of its rows carries the file's position as `data-index`.
 
